@@ -1,0 +1,1398 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+<title>TRIANGLE — 삼각형만으로 만든 게임</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --bg:#0E1B2C;
+    --grid:#17293F;
+    --ink:#E8F1FA;
+    --rock:#6FA8D6;
+    --amber:#F2A93B;
+    --danger:#E2574C;
+    --fw:#5DCAA5;
+    --sp:#AFA9EC;
+    --mono:'IBM Plex Mono', ui-monospace, Menlo, Consolas, monospace;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  html,body{height:100%;overflow:hidden;background:var(--bg)}
+  body{
+    font-family:var(--mono);
+    color:var(--ink);
+    display:flex;align-items:center;justify-content:center;
+    -webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent;
+  }
+  canvas{display:block;position:absolute;inset:0;width:100%;height:100%}
+
+  .hud{
+    position:absolute;top:0;left:0;right:0;
+    display:flex;justify-content:space-between;align-items:flex-start;
+    padding:18px 22px;pointer-events:none;
+  }
+  .hud .label{color:var(--rock);font-size:10px;letter-spacing:.22em;display:block;margin-bottom:4px}
+  .hud .val{font-size:clamp(19px,3.4vw,26px);font-weight:500;letter-spacing:.06em}
+  .hud-c{text-align:center}
+  .hud-r{text-align:right}
+  .subline{margin-top:7px;font-size:11px;letter-spacing:.14em;color:var(--rock)}
+  .subline strong{color:var(--amber);font-weight:500}
+  .lives{display:flex;gap:7px;margin-top:9px;justify-content:flex-end}
+
+  /* 활성 아이템 — 최대 2개, 없으면 자리도 차지하지 않는다 */
+  .chips{display:flex;flex-direction:column;gap:5px;margin-top:12px;align-items:flex-start}
+  .chip{
+    display:none;font-size:10px;letter-spacing:.16em;
+    padding:4px 9px;border:1px solid currentColor;border-radius:2px;
+  }
+  .chip.on{display:inline-block}
+  #fw{color:var(--fw)} #sp{color:var(--sp)} #ms{color:var(--danger)}
+  .chip strong{font-weight:500}
+
+  /* 진단·설정 표시는 하단으로 내리고 흐리게 — 게임 정보와 섞이지 않게 */
+  .sysbar{
+    position:absolute;left:0;right:0;bottom:18px;
+    display:flex;justify-content:center;gap:22px;
+    font-size:10px;letter-spacing:.16em;color:#3B5876;pointer-events:none;
+  }
+  .diag{pointer-events:auto;cursor:pointer}
+  .diag strong{font-weight:400;color:var(--rock)}
+  .flags{display:flex;gap:14px}
+  .flag{display:none}
+  .flag.on{display:inline}
+  @media (max-width:640px), (hover:none) and (pointer:coarse){ .sysbar{display:none} }
+
+  .overlay{
+    position:absolute;inset:0;display:flex;flex-direction:column;
+    align-items:center;justify-content:center;gap:20px;
+    background:rgba(14,27,44,.86);text-align:center;padding:24px;
+  }
+  .overlay.hidden{display:none}
+  .pause-title{font-size:clamp(26px,7vw,52px);font-weight:500;letter-spacing:.3em;margin-right:-.3em}
+  .new-best{color:var(--amber);font-size:12px;letter-spacing:.24em;margin-top:4px}
+  .title{font-size:clamp(38px,11vw,84px);font-weight:500;letter-spacing:.3em;margin-right:-.3em}
+  .sub{color:var(--rock);font-size:13px;line-height:2.1;letter-spacing:.08em}
+  kbd{
+    border:1px solid var(--rock);border-radius:3px;padding:2px 7px;
+    font:inherit;font-size:11px;color:var(--ink)
+  }
+  .btn{
+    -webkit-tap-highlight-color:transparent;
+    font:inherit;font-size:13px;letter-spacing:.18em;cursor:pointer;
+    background:none;color:var(--amber);border:1px solid var(--amber);
+    padding:12px 30px;border-radius:2px;transition:background .15s,color .15s;
+  }
+  .btn:hover,.btn:focus-visible{background:var(--amber);color:var(--bg);outline:none}
+
+  @media (prefers-reduced-motion: reduce){
+    *{transition:none !important;animation:none !important}
+  }
+  .touch{position:absolute;inset:auto 0 0 0;display:none;justify-content:space-between;padding:20px}
+  .touch div{display:flex;gap:10px}
+  .tbtn{
+    width:56px;height:56px;border:1px solid var(--rock);border-radius:50%;
+    background:rgba(232,241,250,.05);color:var(--ink);font:inherit;font-size:18px;
+  }
+  .tbtn:active{background:rgba(242,169,59,.25)}
+  @media (hover:none) and (pointer:coarse){ .touch{display:flex} }
+</style>
+</head>
+<body>
+
+<canvas id="c"></canvas>
+
+<div class="hud">
+  <div class="hud-l">
+    <span class="label">SCORE</span><span class="val" id="score">0</span>
+    <div class="subline">BEST <strong id="best">0</strong></div>
+    <div class="chips">
+      <span class="chip" id="fw">FIREWALL <strong id="fwt">10.0</strong>s</span>
+      <span class="chip" id="sp">SPREAD <strong id="spt">12.0</strong>s</span>
+      <span class="chip" id="ms">MISSILE <strong id="mst">0</strong></span>
+    </div>
+  </div>
+  <div class="hud-c"><span class="label">WAVE</span><span class="val" id="wave">1</span></div>
+  <div class="hud-r"><span class="label">SHIPS</span><div class="lives" id="lives"></div></div>
+</div>
+
+<div class="sysbar">
+  <span class="diag" id="integBox"><strong id="integ">SYMPLECTIC</strong> · G <span id="gpct">—</span> · ΔE <span id="drift">+0.0%</span> · <span id="hz">—</span></span>
+  <span class="flags">
+    <span class="flag" id="motion">REDUCED MOTION</span>
+    <span class="flag" id="mute">MUTED</span>
+  </span>
+</div>
+
+<div class="overlay" id="overlay">
+  <h1 class="title">TRIANGLE</h1>
+  <p class="sub" id="msg">
+    <kbd>마우스</kbd> 조준 &nbsp; <kbd>좌클릭</kbd> 발사 &nbsp; <kbd>우클릭</kbd> 전진<br>
+    <kbd>W</kbd> 전진 &nbsp; <kbd>S</kbd> 후진 &nbsp; <kbd>F</kbd> 미사일<br>
+    <kbd>esc</kbd> 일시정지 &nbsp; <kbd>m</kbd> 음소거 &nbsp; <kbd>v</kbd> 모션 감소<br>
+    <span style="color:#F2A93B">WAVE 3 부터 중앙에 특이점이 나타납니다</span>
+  </p>
+  <button class="btn" id="start" type="button">START</button>
+</div>
+
+<div class="overlay hidden" id="pause">
+  <h2 class="pause-title">PAUSED</h2>
+  <p class="sub"><kbd>esc</kbd> 를 다시 누르면 이어서 진행합니다</p>
+  <button class="btn" id="resume" type="button">RESUME</button>
+</div>
+
+<div class="touch">
+  <div><button class="tbtn" tabindex="-1" data-k="KeyW">▲</button><button class="tbtn" tabindex="-1" data-k="KeyS">▼</button></div>
+  <div><button class="tbtn" tabindex="-1" data-k="KeyF">◆</button><button class="tbtn" tabindex="-1" data-k="Space">●</button></div>
+</div>
+
+<script>
+const cv = document.getElementById('c'), ctx = cv.getContext('2d');
+const TAU = Math.PI * 2;
+let W, H, DPR;
+
+function resize(){
+  DPR = Math.min(window.devicePixelRatio || 1, 2);
+  W = window.innerWidth; H = window.innerHeight;
+  cv.width = W * DPR; cv.height = H * DPR;
+  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+}
+resize();
+addEventListener('resize', resize);
+
+/* ── 입력 ──────────────────────────────────────────── */
+const keys = {};
+addEventListener('keydown', e => {
+  if (e.code === 'Space') e.preventDefault();
+  keys[e.code] = true;
+});
+addEventListener('keyup', e => keys[e.code] = false);
+document.querySelectorAll('.tbtn').forEach(b => {
+  const k = b.dataset.k;
+  const on  = e => { e.preventDefault(); keys[k] = true;  };
+  const off = e => { e.preventDefault(); keys[k] = false; };
+  b.addEventListener('touchstart', on); b.addEventListener('touchend', off);
+  b.addEventListener('mousedown', on);  b.addEventListener('mouseup', off);
+});
+
+/* ── 삼각형 그리기 ───────────────────────────────────
+   꼭짓점 3개를 각도 + 반지름으로 정의한다.
+   중심에서 angle 방향으로 r만큼 떨어진 점 = (cos·r, sin·r)
+   ─────────────────────────────────────────────────── */
+function drawTriangle(x, y, r, angle, verts, color, width, glow){
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(angle);
+  ctx.beginPath();
+  verts.forEach(([a, m], i) => {
+    const px = Math.cos(a) * r * m;
+    const py = Math.sin(a) * r * m;
+    i ? ctx.lineTo(px, py) : ctx.moveTo(px, py);
+  });
+  ctx.closePath();
+  ctx.strokeStyle = color;
+  ctx.lineWidth = width;
+  ctx.lineJoin = 'round';
+  if (glow){ ctx.shadowColor = color; ctx.shadowBlur = glow; }
+  ctx.stroke();
+  ctx.restore();
+}
+
+// 우주선: 앞코 하나 + 뒤쪽 두 점
+const SHIP_VERTS = [[0, 1], [Math.PI * 0.78, .85], [-Math.PI * 0.78, .85]];
+
+/* ── 마우스 조준 ─────────────────────────────────────
+   커서 방향으로 뱃머리를 돌린다. 즉시 스냅시키지 않고 회전
+   속도에 상한을 둔다 — 관성 조작의 무게감을 남기기 위해서.
+   A/D 를 누르면 키보드 모드로 자동 복귀한다.
+   ─────────────────────────────────────────────────── */
+let mx = innerWidth / 2, my = innerHeight / 2 - 150;   // 커서 좌표. MOUSE_ROT 은 ROT 선언 뒤에 정의된다
+
+addEventListener('mousemove', e => { mx = e.clientX; my = e.clientY; });
+
+// 터치 — 화면을 짚거나 끌면 그 지점을 조준한다
+function touchAim(e){
+  const t = e.touches && e.touches[0];
+  if (!t) return;
+  e.preventDefault();
+  mx = t.clientX; my = t.clientY;
+}
+cv.addEventListener('touchstart', touchAim, { passive: false });
+cv.addEventListener('touchmove',  touchAim, { passive: false });
+
+addEventListener('mousedown', e => {
+  if (!running || paused) return;
+  if (e.button === 0) keys.Space  = true;   // 좌클릭 발사
+  if (e.button === 2) keys.MouseR = true;   // 우클릭 전진
+});
+addEventListener('mouseup', e => {
+  if (e.button === 0) keys.Space  = false;
+  if (e.button === 2) keys.MouseR = false;
+});
+// 창 밖에서 버튼을 떼면 눌린 채로 남는다
+addEventListener('blur', () => { keys.Space = keys.MouseR = false; });
+cv.addEventListener('contextmenu', e => e.preventDefault());
+
+// 각도 차이를 -π~π 로 정규화해야 짧은 쪽으로 돈다
+function angleDelta(from, to){
+  let d = (to - from) % TAU;
+  if (d >  Math.PI) d -= TAU;
+  if (d < -Math.PI) d += TAU;
+  return d;
+}
+
+function drawReticle(){
+  if (!running || paused) return;
+  const pulse = reduceMotion ? 1 : 1 + Math.sin(frame * 0.1) * 0.15;
+  ctx.globalAlpha = 0.75;
+  drawTriangle(mx, my, 11 * pulse, reduceMotion ? 0 : frame * 0.02, TRI3, '#F2A93B', 1.3, 8);
+  ctx.globalAlpha = 1;
+}
+
+const ship = { x:0, y:0, vx:0, vy:0, angle:0, r:14, alive:true, invuln:0, cool:0, shield:0, spread:0, missiles:0, mcool:0 };
+let bullets = [], rocks = [], bits = [], items = [], missiles = [];
+let score = 0, wave = 1, lives = 4, running = false, paused = false, best = 0;
+
+/* ── 최고 점수 저장 ───────────────────────────────────
+   localStorage가 막힌 환경(샌드박스 미리보기 등)에서도
+   죽지 않도록 메모리로 폴백한다.
+   ─────────────────────────────────────────────────── */
+const KEY = 'triangle.best';
+let memStore = {};
+const store = {
+  get(k){ try { return localStorage.getItem(k); } catch(e){ return memStore[k] ?? null; } },
+  set(k, v){ try { localStorage.setItem(k, v); } catch(e){ memStore[k] = v; } }
+};
+best = parseInt(store.get(KEY), 10) || 0;
+
+/* ── 효과음 ──────────────────────────────────────────
+   음원 파일 없이 전부 합성한다. 오실레이터로 음정 있는 소리,
+   화이트 노이즈 + 필터로 폭발음을 만든다.
+   브라우저 자동재생 정책 때문에 AudioContext 는 반드시
+   사용자 조작(START 클릭 등) 이후에 만들어야 한다.
+   ─────────────────────────────────────────────────── */
+const MUTE_KEY = 'triangle.muted';
+let audio = null, master = null, noiseBuf = null, thrustGain = null;
+let muted = store.get(MUTE_KEY) === '1';
+
+function initAudio(){
+  if (audio){ if (audio.state === 'suspended') audio.resume(); return; }
+  const AC = window.AudioContext || window.webkitAudioContext;
+  if (!AC) return;
+  try { audio = new AC(); } catch (e) { return; }
+
+  master = audio.createGain();
+  master.gain.value = 0.32;
+  master.connect(audio.destination);
+
+  // 노이즈 버퍼는 한 번만 만들어 재사용한다
+  const len = Math.floor(audio.sampleRate * 1.2);
+  noiseBuf = audio.createBuffer(1, len, audio.sampleRate);
+  const data = noiseBuf.getChannelData(0);
+  for (let i = 0; i < len; i++) data[i] = Math.random() * 2 - 1;
+
+  // 추진음은 껐다 켜는 게 아니라 계속 돌려두고 게인만 여닫는다
+  const src = audio.createBufferSource();
+  src.buffer = noiseBuf; src.loop = true;
+  const filt = audio.createBiquadFilter();
+  filt.type = 'lowpass'; filt.frequency.value = 380; filt.Q.value = 3;
+  thrustGain = audio.createGain(); thrustGain.gain.value = 0;
+  src.connect(filt); filt.connect(thrustGain); thrustGain.connect(master);
+  src.start();
+}
+
+function tone(freq, endFreq, dur, vol, type, delay){
+  if (!audio || muted) return;
+  const t = audio.currentTime + (delay || 0);
+  const o = audio.createOscillator(), g = audio.createGain();
+  o.type = type || 'square';
+  o.frequency.setValueAtTime(freq, t);
+  if (endFreq) o.frequency.exponentialRampToValueAtTime(Math.max(endFreq, 1), t + dur);
+  g.gain.setValueAtTime(0.0001, t);
+  g.gain.linearRampToValueAtTime(vol, t + 0.006);
+  g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  o.connect(g); g.connect(master);
+  o.start(t); o.stop(t + dur + 0.03);
+}
+
+function noise(dur, vol, freq, endFreq, q){
+  if (!audio || muted) return;
+  const t = audio.currentTime;
+  const s = audio.createBufferSource(); s.buffer = noiseBuf;
+  const f = audio.createBiquadFilter();
+  f.type = 'lowpass'; f.Q.value = q || 1;
+  f.frequency.setValueAtTime(freq, t);
+  if (endFreq) f.frequency.exponentialRampToValueAtTime(Math.max(endFreq, 20), t + dur);
+  const g = audio.createGain();
+  g.gain.setValueAtTime(vol, t);
+  g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  s.connect(f); f.connect(g); g.connect(master);
+  s.start(t); s.stop(t + dur + 0.02);
+}
+
+function setThrust(on){
+  if (!audio || !thrustGain) return;
+  thrustGain.gain.setTargetAtTime(on && !muted ? 0.20 : 0, audio.currentTime, 0.04);
+}
+
+const sfx = {
+  shoot(spread){
+    tone(760, 340, 0.07, 0.16, 'square');
+    if (spread){                       // 3발일 땐 살짝 어긋난 배음을 얹는다
+      tone(620, 300, 0.07, 0.09, 'square', 0.012);
+      tone(900, 420, 0.07, 0.09, 'square', 0.024);
+    }
+  },
+  hit(tier){                           // 큰 바위일수록 낮고 길고 묵직하게
+    const dur = 0.2 + tier * 0.13;
+    noise(dur, 0.30 + tier * 0.10, 1000 - tier * 200, 70, 1.2);
+    tone(150 - tier * 22, 48, dur * 0.7, 0.10, 'triangle');
+    tone(96 - tier * 14, 30, dur * 0.9, 0.09 + tier * 0.05, 'sine');   // 서브베이스
+  },
+  burn(chain){                                        // 방벽 소각 — 연쇄마다 음이 오른다
+    const c = chain || 0;
+    noise(0.14, 0.16, 2600, 700, 6);
+    if (c > 0) tone(523 * Math.pow(1.26, c - 1), null, 0.11, 0.13, 'triangle');
+  },
+  death(){
+    noise(0.9, 0.5, 1100, 45, 0.8);
+    tone(180, 38, 0.85, 0.20, 'sawtooth');
+  },
+  horizon(){ tone(420, 32, 0.55, 0.15, 'sine'); },     // 사건의 지평선으로 소멸
+  pickup(type){
+    const set = type === 'firewall' ? [523, 659, 784]
+              : type === 'spread'   ? [440, 587, 698]
+              :                       [659, 880, 1319];
+    set.forEach((f, i) => tone(f, null, 0.16, 0.16, 'triangle', i * 0.055));
+  },
+  launch(){                                           // 발사 — 쉭 하고 빠져나가는 소리
+    noise(0.3, 0.30, 480, 2200, 2);
+    tone(180, 520, 0.22, 0.14, 'sawtooth');
+  },
+  detonate(){                                         // 범위 폭발
+    noise(0.75, 0.55, 1500, 50, 0.9);
+    tone(120, 34, 0.65, 0.22, 'sawtooth');
+    tone(70, 26, 0.8, 0.20, 'sine');
+  },
+  wave(){
+    tone(392, null, 0.2, 0.14, 'triangle', 0);
+    tone(587, null, 0.3, 0.14, 'triangle', 0.11);
+  }
+};
+
+function toggleMute(){
+  muted = !muted;
+  store.set(MUTE_KEY, muted ? '1' : '0');
+  if (muted) setThrust(false);
+  const el = document.getElementById('mute');
+  if (el) el.classList.toggle('on', muted);
+}
+
+const ROT   = 0.062;   // 프레임당 회전 라디안
+const MOUSE_ROT = ROT * 3;   // 마우스 추종 최대 회전 속도
+const ACC   = 0.21;    // 추진 가속도
+const REV   = 0.12;    // 후진 가속도 — 전진보다 약하게 (약 57%)
+const DRAG  = 0.995;   // 관성 감쇠 (중력 없을 때)
+const DRAG_ORBIT = 0.9998;  // 중력 있을 때 — 이보다 세면 궤도가 스스로 붕괴한다
+
+/* 웨이브 1~2 는 관성을 크게 줄인다. 완전히 없애면 로봇처럼 딱딱해지므로
+   0.7 초쯤 여운이 남는 정도로만 남긴다. 감쇠를 올린 만큼 가속도를 키워
+   최고 속도(약 480px/s)는 유지한다.
+   중력이 등장하는 웨이브 3 부터 원래의 미끄러지는 조작으로 넘어간다. */
+const ACC_EASY  = 0.56;
+const DRAG_EASY = 0.93;
+
+function shipAcc(){  return gravOn() ? ACC  : ACC_EASY; }
+function shipDrag(){ return gravOn() ? DRAG_ORBIT : DRAG_EASY; }
+const BSPD  = 8.2;     // 총알 속도
+
+/* ── 아이템 ──────────────────────────────────────────
+   바위를 끝까지 부수면 확률적으로 떨어진다. 두 종류가 있고
+   서로 독립이라 동시에 걸 수 있다.
+     firewall — 우주선을 감싸는 삼각 방벽. 닿는 바위를 소각.
+     spread   — 총알이 부채꼴 3발로 갈라진다.
+   ─────────────────────────────────────────────────── */
+const FW_TIME   = 600;   // 방화벽 지속 프레임 (약 10초)
+const FW_RADIUS = 44;    // 방벽 반경
+const FW_MULT_CAP = 5;   // 연쇄 배수 상한
+const FW_CHAIN_HOLD = 90; // 연쇄가 끊기기까지의 유예 (1.5초)
+
+// 방벽으로 연달아 태울수록 배수가 오른다. 끊기면 처음부터.
+let fwChain = 0, fwChainTimer = 0;
+
+// 점수 팝업 — 배수가 붙었다는 걸 눈으로 알려주지 않으면 의미가 없다
+let pops = [];
+function popText(x, y, text, color){
+  pops.push({ x, y, text, color, life: 1 });
+}
+const SP_TIME   = 720;   // 스프레드 지속 프레임 (약 12초)
+const SP_ANGLE  = 0.21;  // 갈라지는 각도 (라디안, 약 12°)
+const DROP_RATE = 0.46;  // 드롭 확률
+const MAX_LIVES = 5;     // 목숨 상한
+
+const ITEM_COLOR = { firewall: '#5DCAA5', spread: '#AFA9EC', life: '#E8F1FA', missile: '#E2574C' };
+
+/* 미사일 — 시간제가 아니라 탄수제. 유도는 하지 않고 직진하지만
+   착탄하면 범위 폭발로 주변 바위까지 함께 쓸어버린다. */
+const MSL_AMMO  = 5;     // 한 번 먹을 때 충전량
+const MSL_SPD   = 6.2;   // 총알보다 느리다
+const MSL_BLAST = 95;    // 폭발 반경
+const MSL_COOL  = 20;    // 연사 간격
+
+// 목숨은 드물게 — 드롭 중 16%, 전체로는 파괴당 약 6%
+function rollItemType(){
+  const r = Math.random();
+  if (r < 0.34) return 'firewall';
+  if (r < 0.68) return 'spread';
+  if (r < 0.86) return 'missile';
+  return 'life';
+}
+
+function makeItem(x, y, type){
+  const a = Math.random() * TAU;
+  return {
+    x, y, r: 12, type,
+    vx: Math.cos(a) * 0.6, vy: Math.sin(a) * 0.6,
+    angle: 0, life: 780
+  };
+}
+
+/* ── 중력장 ──────────────────────────────────────────
+   화면 중앙의 특이점이 모든 것을 끌어당긴다. a = G/r²
+   SOFT 는 softening 인자 — r→0 에서 가속도가 발산하는 걸 막는다.
+   이게 없으면 중심 근처에서 수치가 터진다.
+   ─────────────────────────────────────────────────── */
+const G    = 900;    // 최대 세기
+const SOFT = 34;
+const EH   = 40;     // 사건의 지평선 — 여기 닿으면 소멸
+const GRAV_WAVE = 3; // 이 웨이브부터 특이점 등장
+const GRAV_RAMP = 7; // 최대 세기까지 걸리는 웨이브 수
+
+/* 처음부터 최대 세기로 들이대면 배울 틈이 없다.
+   60%(G=540)에서 시작해 웨이브 7 까지도 탈출 불능 구간이 0 이다.
+   실수해도 추진으로 빠져나올 수 있다. 거기서부터 천천히 조여간다. */
+function gravStrength(){
+  if (!gravOn()) return 0;
+  const t = Math.min((wave - GRAV_WAVE) / GRAV_RAMP, 1);
+  return 0.60 + 0.40 * t;
+}
+function Geff(){ return G * gravStrength(); }
+
+/* ── 난이도 곡선 ─────────────────────────────────────
+   개수만 늘리면 어려워지는 게 아니라 길어지기만 한다.
+   개수 증가는 완만하게 눌러 상한을 두고, 대신 속도를 올린다.
+   ─────────────────────────────────────────────────── */
+const ROCK_CAP  = 10;
+const SPD_CAP   = 1.8;
+const ORBIT_CAP = 1.32;   // 원궤도 속도의 배수. 탈출속도(1.414)를 넘기면 안 된다
+
+function waveRockCount(){ return Math.min(4 + Math.floor((wave - 1) * 0.5), ROCK_CAP); }
+function waveSpeed(){ return Math.min(1 + (wave - 1) * 0.04, SPD_CAP); }
+
+const MOVE_WAVE = 5;      // 이 웨이브부터 특이점이 떠다닌다
+const BH_SPEED  = 0.55;   // 표류 속도
+
+function gravOn(){ return wave >= GRAV_WAVE; }
+function bhMoves(){ return wave >= MOVE_WAVE; }
+
+// 특이점. 배열로 둬서 나중에 여러 개로 늘릴 수 있게 한다
+let holes = [{ x: 0, y: 0, vx: 0, vy: 0 }];
+
+function resetHoles(){
+  const a = Math.random() * TAU;
+  holes = [{
+    x: W/2, y: H/2,
+    vx: bhMoves() ? Math.cos(a) * BH_SPEED : 0,
+    vy: bhMoves() ? Math.sin(a) * BH_SPEED : 0
+  }];
+}
+
+// 화면 중앙 40% 영역 안에서만 떠다니게 가둔다 — 구석에 처박히면 게임이 안 된다
+function updateHoles(){
+  if (!gravOn() || !bhMoves()) return;
+  const mx0 = W * 0.3, mx1 = W * 0.7, my0 = H * 0.3, my1 = H * 0.7;
+  for (const h of holes){
+    h.x += h.vx; h.y += h.vy;
+    if (h.x < mx0 && h.vx < 0) h.vx = -h.vx;
+    if (h.x > mx1 && h.vx > 0) h.vx = -h.vx;
+    if (h.y < my0 && h.vy < 0) h.vy = -h.vy;
+    if (h.y > my1 && h.vy > 0) h.vy = -h.vy;
+  }
+}
+
+// 가장 가까운 특이점 — 궤도 배치와 판정에 쓴다
+function nearestHole(x, y){
+  let best = holes[0], bd = Infinity;
+  for (const h of holes){
+    const d = (h.x - x) ** 2 + (h.y - y) ** 2;
+    if (d < bd){ bd = d; best = h; }
+  }
+  return best;
+}
+
+// 어떤 특이점의 사건의 지평선 안인가
+function inHorizon(x, y){
+  if (!gravOn()) return false;
+  for (const h of holes) if (Math.hypot(x - h.x, y - h.y) < EH) return true;
+  return false;
+}
+
+const ZERO = [0, 0];
+function gravAccel(x, y){
+  if (!gravOn()) return ZERO;
+  const g = Geff() / holes.length;   // 특이점이 늘어도 총 세기는 유지
+  let ax = 0, ay = 0;
+  for (const h of holes){
+    const dx = h.x - x, dy = h.y - y;
+    const d2 = dx*dx + dy*dy + SOFT*SOFT;
+    const inv = g / (d2 * Math.sqrt(d2));   // G/r² 을 방향으로 분해 → G·d⃗/r³
+    ax += dx * inv; ay += dy * inv;
+  }
+  return [ax, ay];
+}
+
+/* ── 적분기 ──────────────────────────────────────────
+   차이는 딱 두 줄의 순서뿐인데 결과는 완전히 다르다.
+
+   explicit  : 이전 속도로 위치를 옮긴 뒤 속도 갱신 → 에너지가 계속 증가,
+               궤도가 나선을 그리며 벌어진다.
+   symplectic: 속도를 먼저 갱신하고 그 속도로 위치를 옮긴다 → 에너지가
+               유계로 진동, 궤도가 닫힌 채 유지된다.
+   ─────────────────────────────────────────────────── */
+let INTEG = 'symplectic';
+
+function integrate(o, ax, ay){
+  if (INTEG === 'explicit'){
+    o.x  += o.vx; o.y  += o.vy;
+    o.vx += ax;   o.vy += ay;
+  } else {
+    o.vx += ax;   o.vy += ay;
+    o.x  += o.vx; o.y  += o.vy;
+  }
+}
+
+// 비역학적 에너지 = ½v² − G/r  (적분기 정확도의 지표)
+function specificEnergy(o){
+  const h = nearestHole(o.x, o.y);
+  const dx = h.x - o.x, dy = h.y - o.y;
+  return 0.5 * (o.vx*o.vx + o.vy*o.vy) - Geff() / Math.sqrt(dx*dx + dy*dy + SOFT*SOFT);
+}
+
+let frame = 0, E0 = null, E0count = -1, drift = 0;
+
+/* ── 모션 감소 ───────────────────────────────────────
+   OS 설정을 초기값으로 삼되 m 키로 직접 뒤집을 수 있다.
+   게임 자체의 이동은 콘텐츠라 그대로 두고, 장식성 모션만 끈다.
+     · 깜빡임 → 반투명 고정 (3~5Hz 점멸 제거)
+     · 장식 회전·맥동 정지
+     · 파티클 대폭 감소
+   ─────────────────────────────────────────────────── */
+let reduceMotion = false;
+try {
+  const mq = matchMedia('(prefers-reduced-motion: reduce)');
+  reduceMotion = mq.matches;
+  mq.addEventListener('change', e => { reduceMotion = e.matches; syncMotionHud(); });
+} catch (e) { /* matchMedia 미지원 환경 */ }
+
+// 깜빡여야 할 상황에서 모션 감소면 점멸 대신 반투명을 쓴다
+function blinkAlpha(active, counter, period){
+  if (!active) return 1;
+  if (reduceMotion) return 0.45;
+  return Math.floor(counter / period) % 2 ? 0 : 1;
+}
+
+function resetShip(){
+  if (gravOn()){
+    // 중앙이 블랙홀이므로 궤도 반경에 배치하고
+    // 원궤도 속도 v = √(G/r) 를 접선 방향으로 준다
+    const rad = Math.min(W, H) * 0.34;
+    const h = holes[0];
+    ship.x = h.x; ship.y = h.y + rad;
+    ship.vx = -Math.sqrt(Geff() / rad); ship.vy = 0;
+  } else {
+    ship.x = W/2; ship.y = H/2;
+    ship.vx = ship.vy = 0;
+  }
+  ship.angle = -Math.PI/2;
+  ship.alive = true; ship.invuln = 150; ship.shield = 0; ship.spread = 0;
+}
+
+function makeRock(x, y, tier){
+  const r = tier * 16 + 10;
+  // 정삼각형 세 꼭짓점에 살짝 흔들림을 줘서 바위처럼 보이게
+  const verts = [0, TAU/3, TAU*2/3].map(a => [a + (Math.random()-.5)*.5, .75 + Math.random()*.45]);
+
+  let vx, vy;
+  const ws = waveSpeed();
+  if (gravOn()){
+    // 중심에 대한 접선 방향으로 쏘아 올려서 궤도를 그리게 한다
+    const h = nearestHole(x, y);
+    const dx = x - h.x, dy = y - h.y;
+    const d = Math.hypot(dx, dy) || 1;
+    // 궤도 속도는 상한을 둔다. 탈출속도를 넘으면 궤도가 아니라 그냥 날아가버린다
+    const f = Math.min((0.78 + Math.random() * 0.44) * ws, ORBIT_CAP);
+    const vOrb = Math.sqrt(Geff() / Math.max(d, 70)) * f;
+    const dir = Math.random() < .5 ? 1 : -1;
+    vx = (-dy / d) * vOrb * dir + (Math.random() - .5) * 0.7;
+    vy = ( dx / d) * vOrb * dir + (Math.random() - .5) * 0.7;
+  } else {
+    const a = Math.random() * TAU;
+    const spd = ((4 - tier) * 0.42 + Math.random() * 0.5) * ws;
+    vx = Math.cos(a) * spd;      // 방향(각도) → 속도(x, y)
+    vy = Math.sin(a) * spd;
+  }
+
+  return {
+    x, y, r, tier, verts, trail: [],
+    vx, vy,
+    angle: Math.random() * TAU,
+    spin: (Math.random() - .5) * 0.035 * ws
+  };
+}
+
+function spawnWave(n){
+  rocks = [];
+  for (let i = 0; i < n; i++){
+    // 우주선에서 멀리 떨어진 가장자리에서 생성
+    const edge = Math.random() * TAU;
+    const x = W/2 + Math.cos(edge) * (W * .55);
+    const y = H/2 + Math.sin(edge) * (H * .55);
+    rocks.push(makeRock(x, y, 3));
+  }
+}
+
+function burst(x, y, color, n, scale){
+  scale = scale || 1;
+  if (reduceMotion) n = Math.ceil(n * 0.25);
+  for (let i = 0; i < n; i++){
+    const a = Math.random() * TAU, s = (1 + Math.random() * 3.5) * scale;
+    bits.push({ x, y, vx:Math.cos(a)*s, vy:Math.sin(a)*s, life:1, r:(2+Math.random()*4)*scale,
+                angle:Math.random()*TAU, spin:(Math.random()-.5)*.3, color });
+  }
+}
+
+/* ── 폭발 연출 ───────────────────────────────────────
+   파편 + 충격파 고리 + 화면 흔들림 + 저음. 네 가지가 같은
+   타이밍에 겹쳐야 "빵" 하고 터지는 느낌이 난다.
+   ─────────────────────────────────────────────────── */
+let waves = [], shake = 0;
+
+function shockwave(x, y, max, color){
+  if (reduceMotion) return;
+  waves.push({ x, y, r: max * 0.15, max, life: 1, color, rot: Math.random() * TAU });
+}
+
+function addShake(amount){
+  if (reduceMotion) return;
+  shake = Math.min(shake + amount, 26);
+}
+
+// tier 1(작은 조각) ~ 3(큰 바위)
+function boom(x, y, color, tier){
+  burst(x, y, color, Math.round(12 + tier * 10), 0.9 + tier * 0.38);
+  shockwave(x, y, 38 + tier * 34, color);
+  addShake(2.2 + tier * 2.8);
+  sfx.hit(tier);
+}
+
+function wrap(o){
+  const m = o.r + 4;
+  if (o.x < -m) o.x = W + m; else if (o.x > W + m) o.x = -m;
+  if (o.y < -m) o.y = H + m; else if (o.y > H + m) o.y = -m;
+}
+
+/* ── 업데이트 ─────────────────────────────────────── */
+function update(){
+  frame++;
+  updateHoles();
+  // 회전 — 커서를 향해 돈다. 선회 속도에 상한이 있어 즉시 스냅되지 않는다
+  if (ship.alive){
+    const target = Math.atan2(my - ship.y, mx - ship.x);
+    const d = angleDelta(ship.angle, target);
+    ship.angle += Math.max(-MOUSE_ROT, Math.min(MOUSE_ROT, d));
+  }
+
+  // 우주선에 작용하는 가속도 = 중력 + 추진
+  const g = gravAccel(ship.x, ship.y);
+  let ax = g[0], ay = g[1];
+
+  const fwd = (keys.KeyW || keys.MouseR) && ship.alive;
+  const rev = keys.KeyS && ship.alive;
+  setThrust(fwd || rev);
+
+  // 추진 — "바라보는 각도"를 x, y 가속도로 분해한다.
+  const acc = shipAcc();
+  if (fwd){
+    ax += Math.cos(ship.angle) * acc;
+    ay += Math.sin(ship.angle) * acc;
+    const bx = ship.x - Math.cos(ship.angle) * ship.r;   // 화염은 꼬리에서
+    const by = ship.y - Math.sin(ship.angle) * ship.r;
+    if (Math.random() < .7) burst(bx, by, 'rgba(242,169,59,.9)', 1);
+  }
+
+  // 후진 — 같은 각도에 부호만 뒤집는다. 화염은 앞코에서 나온다
+  if (rev){
+    ax -= Math.cos(ship.angle) * acc * (REV / ACC);   // 전진 대비 57% 유지
+    ay -= Math.sin(ship.angle) * acc * (REV / ACC);
+    const nx = ship.x + Math.cos(ship.angle) * ship.r;
+    const ny = ship.y + Math.sin(ship.angle) * ship.r;
+    if (Math.random() < .5) burst(nx, ny, 'rgba(111,168,214,.85)', 1, 0.7);
+  }
+
+  const dg = shipDrag();
+  ship.vx *= dg; ship.vy *= dg;
+  integrate(ship, ax, ay);
+  wrap(ship);
+  if (ship.invuln > 0) ship.invuln--;
+  if (ship.cool > 0) ship.cool--;
+
+  // 발사 — 스프레드 중이면 각도를 ±SP_ANGLE 벌려 3발
+  if (keys.Space && ship.alive && ship.cool === 0){
+    const offsets = ship.spread > 0 ? [-SP_ANGLE, 0, SP_ANGLE] : [0];
+    offsets.forEach(off => {
+      const a = ship.angle + off;
+      bullets.push({
+        x: ship.x + Math.cos(a) * ship.r,
+        y: ship.y + Math.sin(a) * ship.r,
+        vx: Math.cos(a) * BSPD + ship.vx,
+        vy: Math.sin(a) * BSPD + ship.vy,
+        angle: a, r: 4, life: 62
+      });
+    });
+    ship.cool = ship.spread > 0 ? 11 : 9;
+    sfx.shoot(ship.spread > 0);
+  }
+
+  // 미사일 발사 — F 또는 Shift
+  if (ship.mcool > 0) ship.mcool--;
+  const fireMsl = keys.KeyF;
+  if (fireMsl && ship.alive && ship.missiles > 0 && ship.mcool === 0){
+    const a = ship.angle;
+    missiles.push({
+      x: ship.x + Math.cos(a) * ship.r,
+      y: ship.y + Math.sin(a) * ship.r,
+      vx: Math.cos(a) * MSL_SPD + ship.vx,
+      vy: Math.sin(a) * MSL_SPD + ship.vy,
+      angle: a, r: 8, life: 150
+    });
+    ship.missiles--;
+    ship.mcool = MSL_COOL;
+    sfx.launch();
+  }
+
+  bullets.forEach(b => {
+    const gb = gravAccel(b.x, b.y);
+    integrate(b, gb[0], gb[1]);     // 총알도 휜다
+    b.life--;
+    wrap(b);
+  });
+  bullets = bullets.filter(b => b.life > 0);
+
+  // 미사일 — 유도는 없고 중력만 받는다. 뒤로 연기를 흘린다
+  missiles.forEach(m => {
+    const gm = gravAccel(m.x, m.y);
+    integrate(m, gm[0], gm[1]);
+    m.angle = Math.atan2(m.vy, m.vx);      // 진행 방향으로 기수를 맞춘다
+    m.life--;
+    wrap(m);
+    if (Math.random() < .8){
+      const tx = m.x - Math.cos(m.angle) * m.r;
+      const ty = m.y - Math.sin(m.angle) * m.r;
+      burst(tx, ty, 'rgba(226,87,76,.55)', 1, 0.8);
+    }
+  });
+  missiles = missiles.filter(m => m.life > 0);
+
+  rocks.forEach(r => {
+    const gr = gravAccel(r.x, r.y);
+    integrate(r, gr[0], gr[1]);
+    r.angle += reduceMotion ? 0 : r.spin;
+    wrap(r);
+    const last = r.trail[r.trail.length - 1];
+    if (last && Math.hypot(r.x - last.x, r.y - last.y) > 140) r.trail.length = 0;
+    r.trail.push({ x: r.x, y: r.y });
+    if (r.trail.length > 30) r.trail.shift();
+  });
+
+  // 사건의 지평선 — 닿은 것은 사라진다
+  if (gravOn()){
+    for (let i = rocks.length - 1; i >= 0; i--){
+      if (inHorizon(rocks[i].x, rocks[i].y)){
+        burst(rocks[i].x, rocks[i].y, 'rgba(226,87,76,.9)', 10);
+        rocks.splice(i, 1);
+        sfx.horizon();
+      }
+    }
+    bullets = bullets.filter(b => !inHorizon(b.x, b.y));
+
+    // 에너지 표류율 — 적분기 정확도가 눈에 보이는 숫자
+    if (rocks.length){
+      const E = rocks.reduce((s, r) => s + specificEnergy(r), 0) / rocks.length;
+      if (E0 === null || rocks.length !== E0count){ E0 = E; E0count = rocks.length; }
+      drift = E0 !== 0 ? (E - E0) / Math.abs(E0) * 100 : 0;
+    }
+  }
+
+  bits.forEach(p => {
+    p.x += p.vx; p.y += p.vy; p.vx *= .95; p.vy *= .95;
+    p.angle += p.spin; p.life -= .022;
+  });
+  bits = bits.filter(p => p.life > 0);
+
+  // 충격파는 빠르게 퍼졌다가 감속하며 사라진다
+  waves.forEach(w => {
+    w.r += (w.max - w.r) * 0.19;
+    w.life -= 0.05;
+  });
+  waves = waves.filter(w => w.life > 0);
+
+  shake *= 0.87;
+  if (shake < 0.15) shake = 0;
+
+  // 아이템 — 중력을 받으며 떠다니다가 수명이 다하면 사라진다
+  items.forEach(it => {
+    const gi = gravAccel(it.x, it.y);
+    integrate(it, gi[0], gi[1]);
+    it.angle += 0.02;
+    it.life--;
+    wrap(it);
+  });
+  items = items.filter(it =>
+    it.life > 0 && !inHorizon(it.x, it.y));
+
+  // 아이템 획득
+  for (let i = items.length - 1; i >= 0; i--){
+    const it = items[i];
+    if (ship.alive && Math.hypot(it.x - ship.x, it.y - ship.y) < ship.r + it.r + 4){
+      if      (it.type === 'firewall') ship.shield = FW_TIME;
+      else if (it.type === 'spread')   ship.spread = SP_TIME;
+      else if (it.type === 'missile')  ship.missiles += MSL_AMMO;
+      else {
+        // 목숨은 즉시 발동. 상한에 걸렸으면 점수로 환산한다
+        if (lives < MAX_LIVES){ lives++; drawLives(); }
+        else score += 500;
+      }
+      burst(it.x, it.y, ITEM_COLOR[it.type], 14);
+      sfx.pickup(it.type);
+      items.splice(i, 1);
+    }
+  }
+
+  if (ship.spread > 0) ship.spread--;
+
+  // 방화벽 — 방벽에 닿은 바위는 소각. 연달아 태우면 배수가 오른다
+  if (ship.shield > 0){
+    ship.shield--;
+    if (ship.alive){
+      for (let i = rocks.length - 1; i >= 0; i--){
+        const r = rocks[i];
+        if (Math.hypot(r.x - ship.x, r.y - ship.y) < r.r + FW_RADIUS){
+          fwChain = Math.min(fwChain + 1, FW_MULT_CAP - 1);
+          fwChainTimer = FW_CHAIN_HOLD;
+          destroyRock(i, 'rgba(93,202,165,.95)', 1 + fwChain);
+          sfx.burn(fwChain);
+        }
+      }
+    }
+  } else {
+    fwChain = 0;              // 방벽이 꺼지면 연쇄도 초기화
+  }
+
+  if (fwChainTimer > 0){
+    fwChainTimer--;
+    if (fwChainTimer === 0) fwChain = 0;
+  }
+
+  // 점수 팝업은 위로 떠오르며 사라진다
+  pops.forEach(p => { p.y -= 0.7; p.life -= 0.016; });
+  pops = pops.filter(p => p.life > 0);
+
+  // 미사일 ↔ 바위 — 닿으면 범위 폭발
+  for (let i = missiles.length - 1; i >= 0; i--){
+    const m = missiles[i];
+    let hit = false;
+    for (const r of rocks){
+      if (Math.hypot(r.x - m.x, r.y - m.y) < r.r + m.r){ hit = true; break; }
+    }
+    if (!hit && inHorizon(m.x, m.y)) hit = true;
+    if (hit){
+      detonate(m.x, m.y);
+      missiles.splice(i, 1);
+    }
+  }
+
+  // 총알 ↔ 바위
+  for (let i = rocks.length - 1; i >= 0; i--){
+    const r = rocks[i];
+    for (let j = bullets.length - 1; j >= 0; j--){
+      const b = bullets[j];
+      if (Math.hypot(r.x - b.x, r.y - b.y) < r.r){
+        bullets.splice(j, 1);
+        destroyRock(i, 'rgba(111,168,214,.95)');
+        break;
+      }
+    }
+  }
+
+  // 우주선 ↔ 바위
+  if (ship.alive && ship.invuln === 0){
+    if (inHorizon(ship.x, ship.y)) killShip();
+    for (const r of rocks){
+      if (ship.shield > 0) break;
+      if (Math.hypot(r.x - ship.x, r.y - ship.y) < r.r + ship.r * .6){
+        killShip();
+        break;
+      }
+    }
+  }
+
+  if (rocks.length === 0 && running){
+    wave++;
+    document.getElementById('wave').textContent = wave;
+    if (wave === MOVE_WAVE) resetHoles();
+    spawnWave(waveRockCount());
+    sfx.wave();
+    E0 = null;
+    ship.invuln = 120;
+  }
+
+  timerHud('fw', 'fwt', ship.shield);
+  timerHud('sp', 'spt', ship.spread);
+  const msEl = document.getElementById('ms');
+  msEl.classList.toggle('on', ship.missiles > 0);
+  if (ship.missiles > 0) document.getElementById('mst').textContent = ship.missiles;
+
+  document.getElementById('score').textContent = score;
+  document.getElementById('gpct').textContent =
+    gravOn() ? Math.round(gravStrength() * 100) + '%' : '—';
+  document.getElementById('drift').textContent =
+    gravOn() ? (drift >= 0 ? '+' : '') + drift.toFixed(1) + '%' : '—';
+  if (score > best){
+    best = score;
+    document.getElementById('best').textContent = best;
+  }
+}
+
+function timerHud(boxId, textId, frames){
+  const el = document.getElementById(boxId);
+  el.classList.toggle('on', frames > 0);
+  if (frames > 0) document.getElementById(textId).textContent = (frames / 60).toFixed(1);
+}
+
+function detonate(x, y){
+  // 폭발 반경 안의 바위를 한꺼번에 파괴한다
+  for (let i = rocks.length - 1; i >= 0; i--){
+    if (Math.hypot(rocks[i].x - x, rocks[i].y - y) < MSL_BLAST + rocks[i].r){
+      destroyRock(i, 'rgba(226,87,76,.95)');
+    }
+  }
+  burst(x, y, 'rgba(226,87,76,.95)', 40, 1.7);
+  burst(x, y, 'rgba(242,169,59,.9)', 20, 1.2);
+  shockwave(x, y, MSL_BLAST * 1.7, 'rgba(226,87,76,.9)');
+  shockwave(x, y, MSL_BLAST, 'rgba(242,169,59,.8)');
+  addShake(20);
+  sfx.detonate();
+}
+
+function destroyRock(i, color, mult){
+  mult = mult || 1;
+  const r = rocks[i];
+  rocks.splice(i, 1);
+  const gain = (4 - r.tier) * 25 * mult;
+  score += gain;
+  popText(r.x, r.y, '+' + gain + (mult > 1 ? '  ×' + mult : ''), color);
+  boom(r.x, r.y, color, r.tier);
+  if (r.tier > 1){
+    rocks.push(makeRock(r.x, r.y, r.tier - 1));
+    rocks.push(makeRock(r.x, r.y, r.tier - 1));
+  } else if (r.tier === 1 && Math.random() < DROP_RATE){
+    items.push(makeItem(r.x, r.y, rollItemType()));   // 가장 작은 조각까지 부수면 보상
+  }
+}
+
+function killShip(){
+  if (!ship.alive) return;
+  ship.alive = false;
+  burst(ship.x, ship.y, 'rgba(226,87,76,.95)', 44, 1.9);
+  burst(ship.x, ship.y, 'rgba(242,169,59,.9)', 22, 1.3);
+  shockwave(ship.x, ship.y, 190, 'rgba(226,87,76,.9)');
+  shockwave(ship.x, ship.y, 120, 'rgba(242,169,59,.8)');
+  addShake(26);
+  sfx.death();
+  setThrust(false);
+  lives--;
+  drawLives();
+  setTimeout(() => {
+    if (lives > 0) resetShip();
+    else { running = false; gameOver(); }
+  }, 900);
+}
+
+/* ── 렌더 ─────────────────────────────────────────── */
+function grid(){
+  ctx.strokeStyle = '#17293F';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  for (let x = -60; x < W + 60; x += 60){ ctx.moveTo(x, -60); ctx.lineTo(x, H + 60); }
+  for (let y = -60; y < H + 60; y += 60){ ctx.moveTo(-60, y); ctx.lineTo(W + 60, y); }
+  ctx.stroke();
+}
+
+const TRI3 = [[0, 1], [TAU/3, 1], [TAU*2/3, 1]];
+
+function drawBlackHole(){
+  for (const h of holes) drawOneHole(h.x, h.y);
+}
+
+function drawOneHole(bx, by){
+  ctx.beginPath();
+  ctx.arc(bx, by, EH, 0, TAU);
+  ctx.fillStyle = '#080F1A';
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(226,87,76,.45)';
+  ctx.lineWidth = 1;
+  ctx.stroke();
+  const spin = reduceMotion ? 0 : frame;
+  drawTriangle(bx, by, EH + 30,  spin * 0.005, TRI3, 'rgba(226,87,76,.28)', 1.2, 12);
+  drawTriangle(bx, by, EH + 12, -spin * 0.011, TRI3, 'rgba(242,169,59,.45)', 1.2, 10);
+  drawTriangle(bx, by, EH - 12,  spin * 0.021, TRI3, 'rgba(232,241,250,.8)', 1.4, 14);
+}
+
+function drawTrails(){
+  ctx.lineWidth = 1;
+  rocks.forEach(r => {
+    for (let i = 1; i < r.trail.length; i++){
+      ctx.globalAlpha = (i / r.trail.length) * 0.32;
+      ctx.beginPath();
+      ctx.moveTo(r.trail[i-1].x, r.trail[i-1].y);
+      ctx.lineTo(r.trail[i].x, r.trail[i].y);
+      ctx.strokeStyle = '#6FA8D6';
+      ctx.stroke();
+    }
+  });
+  ctx.globalAlpha = 1;
+}
+
+/* ── 궤도 예측 ───────────────────────────────────────
+   우주선 상태를 복사해서 실제와 똑같은 적분기로 앞당겨 돌린다.
+   추진은 넣지 않는다 — "지금 손을 떼면 어디로 가는가"를 보여주는 선.
+   그래서 적분기를 EXPLICIT 으로 바꾸면 이 선도 같이 틀어진다.
+   ─────────────────────────────────────────────────── */
+const PRED_STEPS = 260;   // 약 4.3초 앞
+
+function predictPath(){
+  const p = { x: ship.x, y: ship.y, vx: ship.vx, vy: ship.vy, r: ship.r };
+  const pts = [];
+  let doomed = false;
+
+  for (let i = 0; i < PRED_STEPS; i++){
+    const g = gravAccel(p.x, p.y);
+    p.vx *= shipDrag(); p.vy *= shipDrag();   // 예측도 같은 감쇠를 써야 일치한다
+
+    const ox = p.x, oy = p.y;
+    integrate(p, g[0], g[1]);
+    wrap(p);
+    // 화면을 넘어가며 좌표가 튄 지점은 선을 끊는다
+    const brk = Math.abs(p.x - ox) > W/2 || Math.abs(p.y - oy) > H/2;
+
+    if (inHorizon(p.x, p.y)){
+      doomed = true;
+      pts.push({ x: p.x, y: p.y, brk });
+      break;
+    }
+    pts.push({ x: p.x, y: p.y, brk });
+  }
+  return { pts, doomed };
+}
+
+function drawPrediction(){
+  if (!gravOn() || !ship.alive || !running) return;
+  const { pts, doomed } = predictPath();
+  if (pts.length < 2) return;
+
+  ctx.setLineDash([3, 5]);
+  ctx.lineWidth = 1.2;
+  ctx.strokeStyle = doomed ? '#E2574C' : '#E8F1FA';
+
+  // 멀어질수록 흐려지게 — 구간을 나눠 한 번에 그린다
+  const CHUNKS = 8;
+  const per = Math.ceil(pts.length / CHUNKS);
+  for (let c = 0; c < CHUNKS; c++){
+    ctx.globalAlpha = (1 - c / CHUNKS) * (doomed ? 0.85 : 0.5);
+    ctx.beginPath();
+    let started = false;
+    const end = Math.min((c + 1) * per, pts.length - 1);
+    for (let i = c * per; i <= end; i++){
+      if (pts[i].brk){ started = false; continue; }
+      if (started) ctx.lineTo(pts[i].x, pts[i].y);
+      else { ctx.moveTo(pts[i].x, pts[i].y); started = true; }
+    }
+    ctx.stroke();
+  }
+  ctx.setLineDash([]);
+  ctx.globalAlpha = 1;
+
+  // 사건의 지평선으로 떨어지는 경로면 종점에 경고 표시
+  if (doomed){
+    const e = pts[pts.length - 1];
+    ctx.globalAlpha = 0.9;
+    drawTriangle(e.x, e.y, 9, Math.PI / -2, TRI3, '#E2574C', 1.8, 10);
+    ctx.globalAlpha = 1;
+  }
+}
+
+function drawWaves(){
+  waves.forEach(w => {
+    ctx.globalAlpha = w.life * 0.75;
+    drawTriangle(w.x, w.y, w.r, w.rot, TRI3, w.color, 1 + w.life * 2.4, 14 * w.life);
+    drawTriangle(w.x, w.y, w.r * 0.66, -w.rot * 1.6, TRI3, w.color, w.life * 1.6, 8 * w.life);
+  });
+  ctx.globalAlpha = 1;
+}
+
+function render(){
+  ctx.fillStyle = '#0E1B2C';
+  ctx.fillRect(0, 0, W, H);
+
+  // 화면 흔들림 — 배경을 칠한 뒤 월드만 밀어낸다
+  const sx = shake ? (Math.random() - .5) * shake : 0;
+  const sy = shake ? (Math.random() - .5) * shake : 0;
+  ctx.save();
+  ctx.translate(sx, sy);
+
+  grid();
+  if (gravOn()){ drawTrails(); drawBlackHole(); drawPrediction(); }
+  drawWaves();
+
+  bits.forEach(p => {
+    ctx.globalAlpha = Math.max(p.life, 0);
+    drawTriangle(p.x, p.y, p.r, p.angle, SHIP_VERTS, p.color, 1.2, 0);
+  });
+  ctx.globalAlpha = 1;
+
+  rocks.forEach(r => drawTriangle(r.x, r.y, r.r, r.angle, r.verts, '#6FA8D6', 1.6, 6));
+  bullets.forEach(b => drawTriangle(b.x, b.y, b.r, b.angle, SHIP_VERTS,
+                                    ship.spread > 0 ? '#AFA9EC' : '#F2A93B', 1.6, 10));
+
+  missiles.forEach(m => {
+    drawTriangle(m.x, m.y, m.r, m.angle, SHIP_VERTS, '#E2574C', 2, 14);
+    drawTriangle(m.x, m.y, m.r * 0.5, m.angle, SHIP_VERTS, '#F2A93B', 1.4, 8);
+  });
+
+  // 아이템 — 수명이 얼마 안 남으면 깜빡인다
+  items.forEach(it => {
+    const a = blinkAlpha(it.life < 150, it.life, 8);
+    if (a === 0) return;
+    ctx.globalAlpha = a;
+    const col = ITEM_COLOR[it.type];
+    const pulse = reduceMotion ? 1 : 1 + Math.sin(frame * 0.09) * 0.12;
+    const rot = reduceMotion ? 0 : it.angle;
+
+    if (it.type === 'missile'){
+      // 세 겹으로 쌓아 탄약 느낌을 준다
+      drawTriangle(it.x, it.y, it.r * 1.15 * pulse, rot, TRI3, col, 1.6, 10);
+      drawTriangle(it.x, it.y, it.r * 0.78, rot, TRI3, col, 1.3, 6);
+      drawTriangle(it.x, it.y, it.r * 0.42, rot, TRI3, col, 1.1, 4);
+      ctx.globalAlpha = 1;
+      return;
+    }
+
+    if (it.type === 'life'){
+      // 목숨은 우주선 실루엣 그대로 — 무엇인지 바로 읽히도록
+      drawTriangle(it.x, it.y, it.r * 1.5 * pulse, rot * 0.5, TRI3, col, 0.8, 6);
+      drawTriangle(it.x, it.y, it.r, -Math.PI/2, SHIP_VERTS, col, 1.8, 12);
+      ctx.globalAlpha = 1;
+      return;
+    }
+
+    drawTriangle(it.x, it.y, it.r * pulse, rot, TRI3, col, 1.6, 10);
+    // firewall 은 같은 방향의 작은 삼각형, spread 는 뒤집힌 삼각형
+    const inner = it.type === 'firewall' ? rot * -2 : rot * -2 + Math.PI/3;
+    drawTriangle(it.x, it.y, it.r * (it.type === 'firewall' ? 0.5 : 0.95), inner, TRI3, col, 1.2, 6);
+    ctx.globalAlpha = 1;
+  });
+
+  // 점수 팝업
+  if (pops.length){
+    ctx.textAlign = 'center';
+    ctx.font = '500 13px "IBM Plex Mono", ui-monospace, monospace';
+    pops.forEach(p => {
+      ctx.globalAlpha = Math.min(p.life * 1.6, 1);
+      ctx.fillStyle = p.color;
+      ctx.fillText(p.text, p.x, p.y);
+    });
+    ctx.globalAlpha = 1;
+  }
+
+  // 방벽 — 서로 반대로 도는 두 삼각형
+  if (ship.shield > 0 && ship.alive){
+    const a = blinkAlpha(ship.shield < 120, ship.shield, 7);
+    if (a > 0){
+      ctx.globalAlpha = a;
+      const s = reduceMotion ? 0 : frame;
+      drawTriangle(ship.x, ship.y, FW_RADIUS,        s * 0.014, TRI3, 'rgba(93,202,165,.85)', 1.6, 12);
+      drawTriangle(ship.x, ship.y, FW_RADIUS * 0.82, -s * 0.02, TRI3, 'rgba(93,202,165,.4)',  1.2, 8);
+      ctx.globalAlpha = 1;
+    }
+  }
+
+  if (ship.alive){
+    const a = blinkAlpha(ship.invuln > 0, ship.invuln, 6);
+    if (a > 0){
+      ctx.globalAlpha = a;
+      drawTriangle(ship.x, ship.y, ship.r, ship.angle, SHIP_VERTS, '#E8F1FA', 2, 8);
+      ctx.globalAlpha = 1;
+    }
+  }
+
+  ctx.restore();
+  drawReticle();      // 조준점은 화면 흔들림 밖에서 그린다
+}
+
+/* ── 게임 루프 ───────────────────────────────────────
+   고정 타임스텝. update() 는 화면 주사율과 무관하게 항상
+   초당 60회만 돈다. 이게 없으면 120Hz 모니터에서 게임이
+   정확히 2배 빨라진다 (물리 상수는 전부 "프레임당" 단위라서).
+   렌더링은 주사율 그대로 돌려서 고주사율의 부드러움은 살린다.
+   ─────────────────────────────────────────────────── */
+const STEP = 1000 / 60;
+const MAX_STEPS = 5;          // 한 프레임에 최대 5회까지만 따라잡는다
+let acc = 0, lastT = 0;
+
+// 실제 주사율 측정 — 진단용
+let hzSamples = [], displayHz = 0;
+
+function loop(now){
+  requestAnimationFrame(loop);
+  if (!lastT){ lastT = now; return; }
+
+  let dt = now - lastT;
+  lastT = now;
+
+  if (hzSamples.length < 90){
+    hzSamples.push(dt);
+    if (hzSamples.length === 90){
+      const med = hzSamples.slice().sort((a, b) => a - b)[45];
+      displayHz = Math.round(1000 / med);
+      const el = document.getElementById('hz');
+      if (el) el.textContent = displayHz + 'Hz';
+    }
+  }
+
+  if (dt > 250) dt = 250;     // 탭 복귀 등 큰 공백은 잘라낸다
+
+  if (running && !paused){
+    acc += dt;
+    let steps = 0;
+    while (acc >= STEP && steps < MAX_STEPS){
+      update();
+      acc -= STEP;
+      steps++;
+    }
+    if (acc > STEP * MAX_STEPS) acc = 0;   // 못 따라잡으면 밀린 시간 포기
+  } else {
+    acc = 0;
+  }
+
+  render();
+}
+
+function setPaused(v){
+  if (!running) return;
+  paused = v;
+  // 정지 중 눌려 있던 키가 남아 재개하자마자 튀어나가지 않도록 초기화
+  if (paused) for (const k in keys) keys[k] = false;
+  if (paused){ setThrust(false); cv.style.cursor = ''; }
+  else cv.style.cursor = 'none';
+  document.getElementById('pause').classList.toggle('hidden', !paused);
+}
+
+/* ── 화면 전환 ───────────────────────────────────── */
+const overlay = document.getElementById('overlay');
+const msg = document.getElementById('msg');
+const startBtn = document.getElementById('start');
+
+function drawLives(){
+  const el = document.getElementById('lives');
+  el.innerHTML = '';
+  for (let i = 0; i < lives; i++){
+    el.insertAdjacentHTML('beforeend',
+      '<svg width="13" height="15" viewBox="0 0 13 15"><path d="M6.5 1 12 14 6.5 11 1 14Z" fill="none" stroke="#E8F1FA" stroke-width="1.3" stroke-linejoin="round"/></svg>');
+  }
+}
+
+function gameOver(){
+  const record = score > 0 && score >= best;
+  if (score > best) best = score;
+  store.set(KEY, String(best));
+  document.getElementById('best').textContent = best;
+
+  msg.innerHTML =
+    `최종 점수 <strong style="color:#F2A93B;font-size:22px">${score}</strong><br>` +
+    `WAVE ${wave} 까지 도달<br>` +
+    (record ? `<span class="new-best">NEW BEST</span>` : `최고 점수 ${best}`);
+  document.querySelector('.title').textContent = 'GAME OVER';
+  startBtn.textContent = 'RETRY';
+  overlay.classList.remove('hidden');
+  cv.style.cursor = '';
+}
+
+function start(){
+  initAudio();          // 자동재생 정책 — 반드시 사용자 조작 시점에 만든다
+  score = 0; wave = 1; lives = 4;
+  bullets = []; bits = []; items = []; missiles = []; waves = []; pops = []; shake = 0;
+  fwChain = 0; fwChainTimer = 0;
+  ship.missiles = 0; ship.mcool = 0; ship.cool = 0;   // 보유 탄약까지 초기화
+  E0 = null; E0count = -1; drift = 0;
+  document.getElementById('wave').textContent = 1;
+  drawLives();
+  resetHoles();
+  resetShip();
+  spawnWave(waveRockCount());
+  overlay.classList.add('hidden');
+  document.getElementById('pause').classList.add('hidden');
+  paused = false;
+  running = true;
+  cv.style.cursor = 'none';
+}
+
+startBtn.addEventListener('click', () => { startBtn.blur(); start(); });
+document.getElementById('resume').addEventListener('click', e => { e.currentTarget.blur(); setPaused(false); });
+
+addEventListener('keydown', e => {
+  if (e.code === 'Enter' && !running) start();
+  if (e.code === 'Escape' || e.code === 'KeyP') setPaused(!paused);
+  if (e.code === 'KeyI') toggleIntegrator();
+  if (e.code === 'KeyV'){ reduceMotion = !reduceMotion; syncMotionHud(); }
+  if (e.code === 'KeyM') toggleMute();
+});
+
+function syncMotionHud(){
+  const el = document.getElementById('motion');
+  if (el) el.classList.toggle('on', reduceMotion);
+}
+
+function toggleIntegrator(){
+  INTEG = INTEG === 'symplectic' ? 'explicit' : 'symplectic';
+  document.getElementById('integ').textContent = INTEG.toUpperCase();
+  E0 = null;                       // 기준 에너지 재설정
+  rocks.forEach(r => r.trail.length = 0);
+}
+document.getElementById('integBox').addEventListener('click', toggleIntegrator);
+
+// 탭을 벗어나면 자동으로 멈춘다
+addEventListener('blur', () => setPaused(true));
+
+document.getElementById('best').textContent = best;
+resetHoles();
+syncMotionHud();
+document.getElementById('mute').classList.toggle('on', muted);
+drawLives();
+resetShip();
+spawnWave(waveRockCount());
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>
