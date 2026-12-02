@@ -71,6 +71,10 @@
     background:rgba(14,27,44,.86);text-align:center;padding:24px;
   }
   .overlay.hidden{display:none}
+  .intro{position:absolute;top:28%;left:0;right:0;text-align:center;pointer-events:none;opacity:0;transition:opacity .3s}
+  .intro.on{opacity:1}
+  .intro-name{font-size:clamp(20px,4vw,32px);font-weight:500;letter-spacing:.3em}
+  .intro-desc{margin-top:10px;color:var(--rock);font-size:12px;letter-spacing:.12em}
   .pause-title{font-size:clamp(26px,7vw,52px);font-weight:500;letter-spacing:.3em;margin-right:-.3em}
   .new-best{color:var(--amber);font-size:12px;letter-spacing:.24em;margin-top:4px}
   .title{font-size:clamp(38px,11vw,84px);font-weight:500;letter-spacing:.3em;margin-right:-.3em}
@@ -125,6 +129,8 @@
     <span class="flag" id="mute">MUTE</span>
   </span>
 </div>
+
+<div class="intro" id="intro"><div class="intro-name" id="introName"></div><div class="intro-desc" id="introDesc"></div></div>
 
 <div class="overlay" id="overlay">
   <h1 class="title">TRIANGLE</h1>
@@ -629,6 +635,51 @@ function makeRock(x, y, tier){
   };
 }
 
+/* ── 적 ──────────────────────────────────────────────
+   바위 배열에 kind 를 붙여 같이 넣는다. 총알·미사일·방벽·블랙홀·
+   웨이브 클리어 판정을 바위와 똑같이 받게 하려는 것.
+   ─────────────────────────────────────────────────── */
+const ENEMY = {
+  hunter:   { wave: 4, max: 4, r: 11, hp: 1, score: 100, tier: 1, color: '#E2574C',
+              name: 'HUNTER',   desc: '우주선을 쫓아옵니다 — 블랙홀로 유인하세요' },
+  turret:   { wave: 6, max: 3, r: 20, hp: 3, score: 300, tier: 2, color: '#AFA9EC',
+              name: 'TURRET',   desc: '2초마다 탄을 쏩니다 — 3발에 파괴' },
+  splitter: { wave: 8, max: 2, r: 28, hp: 2, score: 200, tier: 2, color: '#9BD86A',
+              name: 'SPLITTER', desc: '파괴하면 추적자 3마리로 갈라집니다' }
+};
+const HUNT_ACC = 0.06, HUNT_DRAG = 0.985;   // 최고 속도 ≈ 4px/프레임 — 우주선(8)의 절반
+const TURRET_COOL = 120, EB_SPD = 4;
+let ebullets = [];
+
+function enemyCount(kind){
+  const e = ENEMY[kind];
+  return wave < e.wave ? 0 : Math.min(1 + Math.floor((wave - e.wave) / 2), e.max);
+}
+
+function makeEnemy(kind, x, y){
+  const e = ENEMY[kind];
+  const o = makeRock(x, y, e.tier);          // 궤도/표류 초기 속도는 바위와 같은 방식
+  o.kind = kind; o.r = e.r; o.hp = e.hp; o.flash = 0;
+  o.cool = TURRET_COOL * (0.5 + Math.random() * 0.5);
+  if (kind === 'turret'){ o.vx *= 0.4; o.vy *= 0.4; }
+  return o;
+}
+
+function edgePoint(){
+  const edge = Math.random() * TAU;
+  return [W/2 + Math.cos(edge) * (W * .55), H/2 + Math.sin(edge) * (H * .55)];
+}
+
+function showIntro(kind){
+  const e = ENEMY[kind], el = document.getElementById('intro');
+  document.getElementById('introName').textContent = 'NEW — ' + e.name;
+  document.getElementById('introName').style.color = e.color;
+  document.getElementById('introDesc').textContent = e.desc;
+  el.classList.add('on');
+  clearTimeout(showIntro.t);
+  showIntro.t = setTimeout(() => el.classList.remove('on'), 2200);
+}
+
 function spawnWave(n){
   rocks = [];
   for (let i = 0; i < n; i++){
@@ -637,6 +688,11 @@ function spawnWave(n){
     const x = W/2 + Math.cos(edge) * (W * .55);
     const y = H/2 + Math.sin(edge) * (H * .55);
     rocks.push(makeRock(x, y, 3));
+  }
+  ebullets = [];
+  for (const kind in ENEMY){
+    for (let i = 0; i < enemyCount(kind); i++) rocks.push(makeEnemy(kind, ...edgePoint()));
+    if (running && wave === ENEMY[kind].wave) showIntro(kind);
   }
 }
 
@@ -753,6 +809,15 @@ function update(){
   });
   bullets = bullets.filter(b => b.life > 0);
 
+  ebullets.forEach(b => {
+    const gb = gravAccel(b.x, b.y);
+    integrate(b, gb[0], gb[1]);
+    b.angle = Math.atan2(b.vy, b.vx);
+    b.life--;
+    wrap(b);
+  });
+  ebullets = ebullets.filter(b => b.life > 0 && !inHorizon(b.x, b.y));
+
   // 미사일 — 유도는 없고 중력만 받는다. 뒤로 연기를 흘린다
   missiles.forEach(m => {
     const gm = gravAccel(m.x, m.y);
@@ -770,8 +835,24 @@ function update(){
 
   rocks.forEach(r => {
     const gr = gravAccel(r.x, r.y);
-    integrate(r, gr[0], gr[1]);
-    r.angle += reduceMotion ? 0 : r.spin;
+    let ax = gr[0], ay = gr[1];
+    if (r.flash > 0) r.flash--;
+    if (r.kind === 'hunter' && ship.alive){
+      const d = Math.hypot(ship.x - r.x, ship.y - r.y) || 1;
+      ax += (ship.x - r.x) / d * HUNT_ACC;
+      ay += (ship.y - r.y) / d * HUNT_ACC;
+      r.vx *= HUNT_DRAG; r.vy *= HUNT_DRAG;
+    }
+    if (r.kind === 'turret' && ship.alive && --r.cool <= 0){
+      r.cool = TURRET_COOL;
+      const a = Math.atan2(ship.y - r.y, ship.x - r.x);
+      ebullets.push({ x: r.x + Math.cos(a) * r.r, y: r.y + Math.sin(a) * r.r,
+                      vx: Math.cos(a) * EB_SPD, vy: Math.sin(a) * EB_SPD, angle: a, r: 5, life: 180 });
+      tone(330, 520, 0.12, 0.08, 'sawtooth');
+    }
+    integrate(r, ax, ay);
+    if (r.kind === 'hunter') r.angle = Math.atan2(r.vy, r.vx);
+    else r.angle += reduceMotion ? 0 : r.spin;
     wrap(r);
     const last = r.trail[r.trail.length - 1];
     if (last && Math.hypot(r.x - last.x, r.y - last.y) > 140) r.trail.length = 0;
@@ -791,9 +872,10 @@ function update(){
     bullets = bullets.filter(b => !inHorizon(b.x, b.y));
 
     // 에너지 표류율 — 적분기 정확도가 눈에 보이는 숫자
-    if (rocks.length){
-      const E = rocks.reduce((s, r) => s + specificEnergy(r), 0) / rocks.length;
-      if (E0 === null || rocks.length !== E0count){ E0 = E; E0count = rocks.length; }
+    if (rocks.some(r => !r.kind)){
+      const pure = rocks.filter(r => !r.kind);   // 스스로 가속하는 적은 에너지가 보존되지 않는다
+      const E = pure.reduce((s, r) => s + specificEnergy(r), 0) / (pure.length || 1);
+      if (E0 === null || pure.length !== E0count){ E0 = E; E0count = pure.length; }
       drift = E0 !== 0 ? (E - E0) / Math.abs(E0) * 100 : 0;
     }
   }
@@ -858,6 +940,7 @@ function update(){
           sfx.burn(fwChain);
         }
       }
+      ebullets = ebullets.filter(b => Math.hypot(b.x - ship.x, b.y - ship.y) > FW_RADIUS + b.r);
     }
   } else {
     fwChain = 0;              // 방벽이 꺼지면 연쇄도 초기화
@@ -893,7 +976,8 @@ function update(){
       const b = bullets[j];
       if (Math.hypot(r.x - b.x, r.y - b.y) < r.r){
         bullets.splice(j, 1);
-        destroyRock(i, 'rgba(111,168,214,.95)');
+        if (r.hp > 1){ r.hp--; r.flash = 6; sfx.hit(1); }
+        else destroyRock(i, r.kind ? ENEMY[r.kind].color : 'rgba(111,168,214,.95)');
         break;
       }
     }
@@ -908,6 +992,12 @@ function update(){
         killShip();
         break;
       }
+    }
+  }
+
+  if (ship.alive && ship.invuln === 0 && ship.shield === 0){
+    for (const b of ebullets){
+      if (Math.hypot(b.x - ship.x, b.y - ship.y) < b.r + ship.r * .6){ killShip(); break; }
     }
   }
 
@@ -963,11 +1053,20 @@ function destroyRock(i, color, mult){
   mult = mult || 1;
   const r = rocks[i];
   rocks.splice(i, 1);
-  const gain = (4 - r.tier) * 25 * mult;
+  const gain = (r.kind ? ENEMY[r.kind].score : (4 - r.tier) * 25) * mult;
   score += gain;
   popText(r.x, r.y, '+' + gain + (mult > 1 ? '  ×' + mult : ''), color);
   boom(r.x, r.y, color, r.tier);
-  if (r.tier > 1){
+  if (r.kind === 'splitter'){
+    for (let k = 0; k < 3; k++){
+      const h = makeEnemy('hunter', r.x, r.y);
+      const a = k * TAU / 3;
+      h.vx = Math.cos(a) * 3; h.vy = Math.sin(a) * 3;   // 세 방향으로 튕겨 나간다
+      rocks.push(h);
+    }
+  } else if (r.kind){
+    // 적은 아이템을 떨어뜨리지 않는다
+  } else if (r.tier > 1){
     rocks.push(makeRock(r.x, r.y, r.tier - 1));
     rocks.push(makeRock(r.x, r.y, r.tier - 1));
   } else if (r.tier === 1 && Math.random() < DROP_RATE){
@@ -1067,7 +1166,19 @@ function render(){
   });
   ctx.globalAlpha = 1;
 
-  rocks.forEach(r => drawTriangle(r.x, r.y, r.r, r.angle, r.verts, '#6FA8D6', 1.6, 6));
+  rocks.forEach(r => {
+    if (!r.kind) return drawTriangle(r.x, r.y, r.r, r.angle, r.verts, '#6FA8D6', 1.6, 6);
+    const col = r.flash > 0 ? '#E8F1FA' : ENEMY[r.kind].color;
+    if (r.kind === 'hunter') drawTriangle(r.x, r.y, r.r, r.angle, SHIP_VERTS, col, 2, 10);
+    else if (r.kind === 'turret'){
+      drawTriangle(r.x, r.y, r.r, r.angle, TRI3, col, 1.8, 10);
+      drawTriangle(r.x, r.y, r.r, r.angle + Math.PI, TRI3, col, 1.8, 10);
+    } else {
+      drawTriangle(r.x, r.y, r.r, r.angle, TRI3, col, 2, 10);
+      drawTriangle(r.x, r.y, r.r * 0.45, -r.angle, TRI3, col, 1.3, 6);
+    }
+  });
+  ebullets.forEach(b => drawTriangle(b.x, b.y, b.r, b.angle, SHIP_VERTS, '#AFA9EC', 1.8, 12));
   bullets.forEach(b => drawTriangle(b.x, b.y, b.r, b.angle, SHIP_VERTS,
                                     ship.spread > 0 ? '#AFA9EC' : '#F2A93B', 1.6, 10));
 
@@ -1237,7 +1348,7 @@ function gameOver(){
 function start(){
   initAudio();          // 자동재생 정책 — 반드시 사용자 조작 시점에 만든다
   score = 0; wave = 1; lives = 4;
-  bullets = []; bits = []; items = []; missiles = []; waves = []; pops = []; shake = 0;
+  bullets = []; bits = []; items = []; missiles = []; waves = []; pops = []; ebullets = []; shake = 0;
   fwChain = 0; fwChainTimer = 0;
   ship.missiles = 0; ship.mcool = 0; ship.cool = 0;   // 보유 탄약까지 초기화
   E0 = null; E0count = -1; drift = 0;
