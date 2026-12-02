@@ -61,8 +61,8 @@
   .diag{pointer-events:auto;cursor:pointer}
   .diag strong{font-weight:400;color:var(--rock)}
   .flags{display:flex;gap:14px}
-  .flag{display:none}
-  .flag.on{display:inline}
+  .flag{pointer-events:auto;cursor:pointer}
+  .flag.on{color:var(--amber)}
   @media (max-width:640px), (hover:none) and (pointer:coarse){ .sysbar{display:none} }
 
   .overlay{
@@ -122,16 +122,15 @@
   <span class="diag" id="integBox"><strong id="integ">SYMPLECTIC</strong> · G <span id="gpct">—</span> · ΔE <span id="drift">+0.0%</span> · <span id="hz">—</span></span>
   <span class="flags">
     <span class="flag" id="motion">REDUCED MOTION</span>
-    <span class="flag" id="mute">MUTED</span>
+    <span class="flag" id="mute">MUTE</span>
   </span>
 </div>
 
 <div class="overlay" id="overlay">
   <h1 class="title">TRIANGLE</h1>
   <p class="sub" id="msg">
-    <kbd>마우스</kbd> 조준 &nbsp; <kbd>좌클릭</kbd> 발사 &nbsp; <kbd>우클릭</kbd> 전진<br>
-    <kbd>W</kbd> 전진 &nbsp; <kbd>S</kbd> 후진 &nbsp; <kbd>F</kbd> 미사일<br>
-    <kbd>esc</kbd> 일시정지 &nbsp; <kbd>m</kbd> 음소거 &nbsp; <kbd>v</kbd> 모션 감소<br>
+    <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> 이동 &nbsp; <kbd>마우스</kbd> 조준<br>
+    <kbd>좌클릭</kbd> 발사 &nbsp; <kbd>우클릭</kbd> 미사일<br>
     <span style="color:#F2A93B">WAVE 3 부터 중앙에 특이점이 나타납니다</span>
   </p>
   <button class="btn" id="start" type="button">START</button>
@@ -139,13 +138,13 @@
 
 <div class="overlay hidden" id="pause">
   <h2 class="pause-title">PAUSED</h2>
-  <p class="sub"><kbd>esc</kbd> 를 다시 누르면 이어서 진행합니다</p>
+  <p class="sub">RESUME 을 누르면 이어서 진행합니다</p>
   <button class="btn" id="resume" type="button">RESUME</button>
 </div>
 
 <div class="touch">
   <div><button class="tbtn" tabindex="-1" data-k="KeyW">▲</button><button class="tbtn" tabindex="-1" data-k="KeyS">▼</button></div>
-  <div><button class="tbtn" tabindex="-1" data-k="KeyF">◆</button><button class="tbtn" tabindex="-1" data-k="Space">●</button></div>
+  <div><button class="tbtn" tabindex="-1" data-k="Missile">◆</button><button class="tbtn" tabindex="-1" data-k="Fire">●</button></div>
 </div>
 
 <script>
@@ -164,11 +163,10 @@ addEventListener('resize', resize);
 
 /* ── 입력 ──────────────────────────────────────────── */
 const keys = {};
-addEventListener('keydown', e => {
-  if (e.code === 'Space') e.preventDefault();
-  keys[e.code] = true;
-});
-addEventListener('keyup', e => keys[e.code] = false);
+// 키보드는 WASD 이동만 받는다. 나머지 조작은 전부 마우스
+const MOVE_KEYS = ['KeyW', 'KeyA', 'KeyS', 'KeyD'];
+addEventListener('keydown', e => { if (MOVE_KEYS.includes(e.code)) keys[e.code] = true; });
+addEventListener('keyup',   e => { if (MOVE_KEYS.includes(e.code)) keys[e.code] = false; });
 document.querySelectorAll('.tbtn').forEach(b => {
   const k = b.dataset.k;
   const on  = e => { e.preventDefault(); keys[k] = true;  };
@@ -204,11 +202,9 @@ function drawTriangle(x, y, r, angle, verts, color, width, glow){
 const SHIP_VERTS = [[0, 1], [Math.PI * 0.78, .85], [-Math.PI * 0.78, .85]];
 
 /* ── 마우스 조준 ─────────────────────────────────────
-   커서 방향으로 뱃머리를 돌린다. 즉시 스냅시키지 않고 회전
-   속도에 상한을 둔다 — 관성 조작의 무게감을 남기기 위해서.
-   A/D 를 누르면 키보드 모드로 자동 복귀한다.
+   기수는 항상 커서를 즉시 바라본다. 이동은 WASD 가 따로 맡는다.
    ─────────────────────────────────────────────────── */
-let mx = innerWidth / 2, my = innerHeight / 2 - 150;   // 커서 좌표. MOUSE_ROT 은 ROT 선언 뒤에 정의된다
+let mx = innerWidth / 2, my = innerHeight / 2 - 150;   // 커서 좌표
 
 addEventListener('mousemove', e => { mx = e.clientX; my = e.clientY; });
 
@@ -224,24 +220,16 @@ cv.addEventListener('touchmove',  touchAim, { passive: false });
 
 addEventListener('mousedown', e => {
   if (!running || paused) return;
-  if (e.button === 0) keys.Space  = true;   // 좌클릭 발사
-  if (e.button === 2) keys.MouseR = true;   // 우클릭 전진
+  if (e.button === 0) keys.Fire    = true;   // 좌클릭 발사 (누르고 있으면 연사)
+  if (e.button === 2) keys.Missile = true;   // 우클릭 미사일
 });
 addEventListener('mouseup', e => {
-  if (e.button === 0) keys.Space  = false;
-  if (e.button === 2) keys.MouseR = false;
+  if (e.button === 0) keys.Fire    = false;
+  if (e.button === 2) keys.Missile = false;
 });
 // 창 밖에서 버튼을 떼면 눌린 채로 남는다
-addEventListener('blur', () => { keys.Space = keys.MouseR = false; });
+addEventListener('blur', () => { for (const k in keys) keys[k] = false; });
 cv.addEventListener('contextmenu', e => e.preventDefault());
-
-// 각도 차이를 -π~π 로 정규화해야 짧은 쪽으로 돈다
-function angleDelta(from, to){
-  let d = (to - from) % TAU;
-  if (d >  Math.PI) d -= TAU;
-  if (d < -Math.PI) d += TAU;
-  return d;
-}
 
 function drawReticle(){
   if (!running || paused) return;
@@ -390,22 +378,11 @@ function toggleMute(){
   if (el) el.classList.toggle('on', muted);
 }
 
-const ROT   = 0.062;   // 프레임당 회전 라디안
-const MOUSE_ROT = ROT * 3;   // 마우스 추종 최대 회전 속도
-const ACC   = 0.21;    // 추진 가속도
-const REV   = 0.12;    // 후진 가속도 — 전진보다 약하게 (약 57%)
-const DRAG  = 0.995;   // 관성 감쇠 (중력 없을 때)
-const DRAG_ORBIT = 0.9998;  // 중력 있을 때 — 이보다 세면 궤도가 스스로 붕괴한다
-
-/* 웨이브 1~2 는 관성을 크게 줄인다. 완전히 없애면 로봇처럼 딱딱해지므로
-   0.7 초쯤 여운이 남는 정도로만 남긴다. 감쇠를 올린 만큼 가속도를 키워
-   최고 속도(약 480px/s)는 유지한다.
-   중력이 등장하는 웨이브 3 부터 원래의 미끄러지는 조작으로 넘어간다. */
-const ACC_EASY  = 0.56;
-const DRAG_EASY = 0.93;
-
-function shipAcc(){  return gravOn() ? ACC  : ACC_EASY; }
-function shipDrag(){ return gravOn() ? DRAG_ORBIT : DRAG_EASY; }
+/* 관성은 모든 웨이브에서 같다 — 0.7 초쯤 여운이 남고 멈춘다.
+   최고 속도 ≈ ACC/(1−DRAG) = 8px/프레임(480px/s).
+   블랙홀의 최대 인력은 약 0.30/프레임이라 추진(0.56)으로 언제든 빠져나올 수 있다. */
+const ACC  = 0.56;
+const DRAG = 0.93;
 const BSPD  = 8.2;     // 총알 속도
 
 /* ── 아이템 ──────────────────────────────────────────
@@ -707,49 +684,36 @@ function wrap(o){
 function update(){
   frame++;
   updateHoles();
-  // 회전 — 커서를 향해 돈다. 선회 속도에 상한이 있어 즉시 스냅되지 않는다
-  if (ship.alive){
-    const target = Math.atan2(my - ship.y, mx - ship.x);
-    const d = angleDelta(ship.angle, target);
-    ship.angle += Math.max(-MOUSE_ROT, Math.min(MOUSE_ROT, d));
-  }
+  // 조준 — 기수는 커서를 즉시 바라본다
+  if (ship.alive) ship.angle = Math.atan2(my - ship.y, mx - ship.x);
 
   // 우주선에 작용하는 가속도 = 중력 + 추진
   const g = gravAccel(ship.x, ship.y);
   let ax = g[0], ay = g[1];
 
-  const fwd = (keys.KeyW || keys.MouseR) && ship.alive;
-  const rev = keys.KeyS && ship.alive;
-  setThrust(fwd || rev);
-
-  // 추진 — "바라보는 각도"를 x, y 가속도로 분해한다.
-  const acc = shipAcc();
-  if (fwd){
-    ax += Math.cos(ship.angle) * acc;
-    ay += Math.sin(ship.angle) * acc;
-    const bx = ship.x - Math.cos(ship.angle) * ship.r;   // 화염은 꼬리에서
-    const by = ship.y - Math.sin(ship.angle) * ship.r;
+  // 추진 — WASD 는 화면 기준 방향. 대각선이 더 빠르지 않게 정규화한다
+  let dx = (keys.KeyD ? 1 : 0) - (keys.KeyA ? 1 : 0);
+  let dy = (keys.KeyS ? 1 : 0) - (keys.KeyW ? 1 : 0);
+  const moving = (dx || dy) && ship.alive;
+  setThrust(!!moving);
+  if (moving){
+    const len = Math.hypot(dx, dy);
+    dx /= len; dy /= len;
+    ax += dx * ACC;
+    ay += dy * ACC;
+    // 화염은 이동 반대쪽으로
+    const bx = ship.x - dx * ship.r, by = ship.y - dy * ship.r;
     if (Math.random() < .7) burst(bx, by, 'rgba(242,169,59,.9)', 1);
   }
 
-  // 후진 — 같은 각도에 부호만 뒤집는다. 화염은 앞코에서 나온다
-  if (rev){
-    ax -= Math.cos(ship.angle) * acc * (REV / ACC);   // 전진 대비 57% 유지
-    ay -= Math.sin(ship.angle) * acc * (REV / ACC);
-    const nx = ship.x + Math.cos(ship.angle) * ship.r;
-    const ny = ship.y + Math.sin(ship.angle) * ship.r;
-    if (Math.random() < .5) burst(nx, ny, 'rgba(111,168,214,.85)', 1, 0.7);
-  }
-
-  const dg = shipDrag();
-  ship.vx *= dg; ship.vy *= dg;
+  ship.vx *= DRAG; ship.vy *= DRAG;
   integrate(ship, ax, ay);
   wrap(ship);
   if (ship.invuln > 0) ship.invuln--;
   if (ship.cool > 0) ship.cool--;
 
   // 발사 — 스프레드 중이면 각도를 ±SP_ANGLE 벌려 3발
-  if (keys.Space && ship.alive && ship.cool === 0){
+  if (keys.Fire && ship.alive && ship.cool === 0){
     const offsets = ship.spread > 0 ? [-SP_ANGLE, 0, SP_ANGLE] : [0];
     offsets.forEach(off => {
       const a = ship.angle + off;
@@ -765,10 +729,9 @@ function update(){
     sfx.shoot(ship.spread > 0);
   }
 
-  // 미사일 발사 — F 또는 Shift
+  // 미사일 발사 — 우클릭
   if (ship.mcool > 0) ship.mcool--;
-  const fireMsl = keys.KeyF;
-  if (fireMsl && ship.alive && ship.missiles > 0 && ship.mcool === 0){
+  if (keys.Missile && ship.alive && ship.missiles > 0 && ship.mcool === 0){
     const a = ship.angle;
     missiles.push({
       x: ship.x + Math.cos(a) * ship.r,
@@ -1075,74 +1038,6 @@ function drawTrails(){
   ctx.globalAlpha = 1;
 }
 
-/* ── 궤도 예측 ───────────────────────────────────────
-   우주선 상태를 복사해서 실제와 똑같은 적분기로 앞당겨 돌린다.
-   추진은 넣지 않는다 — "지금 손을 떼면 어디로 가는가"를 보여주는 선.
-   그래서 적분기를 EXPLICIT 으로 바꾸면 이 선도 같이 틀어진다.
-   ─────────────────────────────────────────────────── */
-const PRED_STEPS = 260;   // 약 4.3초 앞
-
-function predictPath(){
-  const p = { x: ship.x, y: ship.y, vx: ship.vx, vy: ship.vy, r: ship.r };
-  const pts = [];
-  let doomed = false;
-
-  for (let i = 0; i < PRED_STEPS; i++){
-    const g = gravAccel(p.x, p.y);
-    p.vx *= shipDrag(); p.vy *= shipDrag();   // 예측도 같은 감쇠를 써야 일치한다
-
-    const ox = p.x, oy = p.y;
-    integrate(p, g[0], g[1]);
-    wrap(p);
-    // 화면을 넘어가며 좌표가 튄 지점은 선을 끊는다
-    const brk = Math.abs(p.x - ox) > W/2 || Math.abs(p.y - oy) > H/2;
-
-    if (inHorizon(p.x, p.y)){
-      doomed = true;
-      pts.push({ x: p.x, y: p.y, brk });
-      break;
-    }
-    pts.push({ x: p.x, y: p.y, brk });
-  }
-  return { pts, doomed };
-}
-
-function drawPrediction(){
-  if (!gravOn() || !ship.alive || !running) return;
-  const { pts, doomed } = predictPath();
-  if (pts.length < 2) return;
-
-  ctx.setLineDash([3, 5]);
-  ctx.lineWidth = 1.2;
-  ctx.strokeStyle = doomed ? '#E2574C' : '#E8F1FA';
-
-  // 멀어질수록 흐려지게 — 구간을 나눠 한 번에 그린다
-  const CHUNKS = 8;
-  const per = Math.ceil(pts.length / CHUNKS);
-  for (let c = 0; c < CHUNKS; c++){
-    ctx.globalAlpha = (1 - c / CHUNKS) * (doomed ? 0.85 : 0.5);
-    ctx.beginPath();
-    let started = false;
-    const end = Math.min((c + 1) * per, pts.length - 1);
-    for (let i = c * per; i <= end; i++){
-      if (pts[i].brk){ started = false; continue; }
-      if (started) ctx.lineTo(pts[i].x, pts[i].y);
-      else { ctx.moveTo(pts[i].x, pts[i].y); started = true; }
-    }
-    ctx.stroke();
-  }
-  ctx.setLineDash([]);
-  ctx.globalAlpha = 1;
-
-  // 사건의 지평선으로 떨어지는 경로면 종점에 경고 표시
-  if (doomed){
-    const e = pts[pts.length - 1];
-    ctx.globalAlpha = 0.9;
-    drawTriangle(e.x, e.y, 9, Math.PI / -2, TRI3, '#E2574C', 1.8, 10);
-    ctx.globalAlpha = 1;
-  }
-}
-
 function drawWaves(){
   waves.forEach(w => {
     ctx.globalAlpha = w.life * 0.75;
@@ -1163,7 +1058,7 @@ function render(){
   ctx.translate(sx, sy);
 
   grid();
-  if (gravOn()){ drawTrails(); drawBlackHole(); drawPrediction(); }
+  if (gravOn()){ drawTrails(); drawBlackHole(); }
   drawWaves();
 
   bits.forEach(p => {
@@ -1361,12 +1256,10 @@ function start(){
 startBtn.addEventListener('click', () => { startBtn.blur(); start(); });
 document.getElementById('resume').addEventListener('click', e => { e.currentTarget.blur(); setPaused(false); });
 
-addEventListener('keydown', e => {
-  if (e.code === 'Enter' && !running) start();
-  if (e.code === 'Escape' || e.code === 'KeyP') setPaused(!paused);
-  if (e.code === 'KeyI') toggleIntegrator();
-  if (e.code === 'KeyV'){ reduceMotion = !reduceMotion; syncMotionHud(); }
-  if (e.code === 'KeyM') toggleMute();
+// 음소거·모션 감소는 하단 표시를 클릭해서 토글한다 (키보드 단축키 없음)
+document.getElementById('mute').addEventListener('click', toggleMute);
+document.getElementById('motion').addEventListener('click', () => {
+  reduceMotion = !reduceMotion; syncMotionHud();
 });
 
 function syncMotionHud(){
